@@ -1,308 +1,147 @@
-[web_report.sh](https://github.com/user-attachments/files/34861580/web_report.sh)
-[README.md](https://github.com/user-attachments/files/34861602/README.md)
-# Домашнее задание. 9
-bash-скрипт
+[ps_ax.sh](https://github.com/user-attachments/files/35218415/ps_ax.sh)
+
+# Домашнее задание. 10
+Управление процессами
 
 ## Цель задания
-- Написать bash-скрипт, который ежечасно формирует и отправляет на email отчёт о работе веб-сервера.
+- Научиться анализировать состояние процессов и управлять их выполнением.
 
 ## Задание
-1. Написать скрипт для CRON, который раз в час формирует отчёт и отправляет его на заданную почту;
-2. Отчёт должен содержать:
-- IP-адреса с наибольшим числом запросов (с момента последнего запуска);
-- Запрашиваемые URL с наибольшим числом запросов (с момента последнего запуска);
-- Ошибки веб-сервера/приложения (с момента последнего запуска);
-- HTTP-коды ответов с указанием их количества (с момента последнего запуска).
-3. Скрипт должен предотвращать одновременный запуск нескольких копий, до его завершения.
-4. В письме должен быть прописан обрабатываемый временной диапазон.
+Реализация аналога ps ax
+1. Создать скрипт, который получает информацию о процессах через файловую систему /proc;
+2. Реализовать вывод не менее следующих полей:
+- PID;
+- PPID;
+- Состояние процесса;
+- Команда запуска.
+3. Проверить работу скрипта на запущенной системе.
+4. Зафиксировать пример результата работы.
 
-Письмо заменю файлом.
 ## Выполнение
-Для большей наглядности я выставил тестовую виртуалку портом 80 наружу.
-IP-адреса, URL, HTTP-коды, показываются одной командой с разницей лишь в номере поля.
+- PID берётся из имени директории /proc/<PID>/
+- PPID, STATE(состояние процесса) и COMMAND (команда запуска) вытащим из /proc/<PID>/stat 3, 4 и 2 поля
 
+Скрипт
 ```bash
-root@ubuntu-server:/home/padmin# awk '{print $1}' "/var/log/nginx/access.log" | sort | uniq -c | sort -rn | head -5
-      6 10.1.1.7
-      2 31.173.87.149
-      2 10.1.2.104
-      1 95.108.213.206
-      1 95.108.213.146
-root@ubuntu-server:/home/padmin# awk '{print $1}' "/var/log/nginx/access.log" | sort | uniq -c | sort -rn | head -5
-      6 10.1.1.7
-      2 31.173.87.149
-      2 10.1.2.104
-      1 95.108.213.206
-      1 95.108.213.146
-root@ubuntu-server:/home/padmin# awk '{print $7}' "/var/log/nginx/access.log" | sort | uniq -c | sort -rn | head -5
-      8 /
-      3 /favicon.ico
-      1 /robots.txt
-      1 /boaform/admin/formLogin?username=user&psd=user
-root@ubuntu-server:/home/padmin# awk '{print $9}' "/var/log/nginx/access.log" | sort | uniq -c | sort -rn | head -5
-      5 404
-      4 304
-      4 200
-
-```
-Ошибки веб-сервера/приложения сгенерировал вручную и вывел через cat (потом заменл на tail)
-```bash
-root@ubuntu-server:/home/padmin# cat /var/log/nginx/error.log | grep error
-2026/11/14 23:14:41 [error] 206618#206618: *11 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-2026/11/14 23:15:07 [error] 206619#206619: *12 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-```
-
-Оберул в скрипт
-```bash
-root@ubuntu-server:/home/padmin# cat web_report.sh
 #!/bin/bash
+printf "%8s %8s %6s  %s\n" "PID" "PPID" "STAT" "COMMAND"
+printf -- "------------------------------------------------------------\n"
 
-ACCESS_LOG="/var/log/nginx/access.log"
-ERROR_LOG="/var/log/nginx/error.log"
+for pid_dir in /proc/[0-9]*; do
+    pid=${pid_dir#/proc/}
 
-echo "=== Топ IP-адресов ==="
-awk '{print $1}' "$ACCESS_LOG" | sort | uniq -c | sort -rn | head -5
+    if [ -r "$pid_dir/stat" ]; then
+        read -r state ppid comm < <(awk '{print $3, $4, $2}' "$pid_dir/stat" 2>/dev/null)
+        cmd=${comm//[()]/}
+    else
+        continue
+    fi
 
-echo ""
-echo "=== Топ URL ==="
-awk '{print $7}' "$ACCESS_LOG" | sort | uniq -c | sort -rn | head -5
-
-echo ""
-echo "=== HTTP-коды ответов ==="
-awk '{print $9}' "$ACCESS_LOG" | sort | uniq -c | sort -rn | head -5
-
-echo ""
-echo "=== Ошибки веб-сервера (последние 10) ==="
-cat "$ERROR_LOG" | grep error
-root@ubuntu-server:/home/padmin# ./web_report.sh
-=== Топ IP-адресов ===
-      6 10.1.1.7
-      2 31.173.87.149
-      2 10.1.2.104
-      2 ::1
-      1 95.108.213.206
-
-=== Топ URL ===
-      8 /
-      3 /favicon.ico
-      2 /secret.html
-      1 /robots.txt
-      1 /boaform/admin/formLogin?username=user&psd=user
-
-=== HTTP-коды ответов ===
-      5 404
-      4 304
-      4 200
-      2 403
-
-=== Ошибки веб-сервера (последние 10) ===
-2026/11/14 23:14:41 [error] 206618#206618: *11 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-2026/11/14 23:15:07 [error] 206619#206619: *12 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
+    printf "%8s %8s %6s  %s\n" "$pid" "$ppid" "$state" "$cmd"
+done | sort -k1,1n
 
 ```
-Добавил блокировку одновременного запуска в начало скрипта и обратный временной диапазон.
+
+Запуск скрипта
 ```bash
-root@ubuntu-server:/home/padmin# ./web_report.sh
-Скрипт уже запущен, выходим.
-root@ubuntu-server:/home/padmin# ./web_report.sh
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-14 23:35:42 по 2026-11-14 23:37:35
+root@ubuntu-server:/home/padmin# ./ps_ax.sh
+     PID     PPID   STAT  COMMAND
+------------------------------------------------------------
+       1        0      S  systemd
+       2        0      S  kthreadd
+       3        2      S  pool_workqueue_release
+       4        2      I  kworker/R-rcu_g
+       5        2      I  kworker/R-rcu_p
+       6        2      I  kworker/R-slub_
+       7        2      I  kworker/R-netns
+       9        2      I  kworker/0:0H-events_highpri
+      12        2      I  kworker/R-mm_pe
+      13        2      I  rcu_tasks_kthread
+      14        2      I  rcu_tasks_rude_kthread
+      15        2      I  rcu_tasks_trace_kthread
+      16        2      S  ksoftirqd/0
+      17        2      I  rcu_preempt
+      18        2      S  migration/0
+      19        2      S  idle_inject/0
+      20        2      S  cpuhp/0
+      21        2      S  cpuhp/2
+      22        2      S  idle_inject/2
+      23        2      S  migration/2
+      24        2      S  ksoftirqd/2
+      26        2      I  kworker/2:0H-events_highpri
+	  
+...
 
-=== Топ IP-адресов ===
-      6 10.1.1.7
-      2 31.173.87.149
-      2 10.1.2.104
-      2 ::1
-      1 95.108.213.206
-
-=== Топ URL ===
-      8 /
-      3 /favicon.ico
-      2 /secret.html
-      1 /robots.txt
-      1 /boaform/admin/formLogin?username=user&psd=user
-
-=== HTTP-коды ответов ===
-      5 404
-      4 304
-      4 200
-      2 403
-
-=== Ошибки веб-сервера (последние 10) ===
-2026/11/14 23:14:41 [error] 206618#206618: *11 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-2026/11/14 23:15:07 [error] 206619#206619: *12 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
+  131222     4613      S  sudo
+  131265   131222      S  sudo
+  131266   131265      S  su
+  131267   131266      S  bash
+  144307        2      I  kworker/4:2
+  146945        2      I  kworker/3:0
+  146982        2      I  kworker/7:0-mm_percpu_wq
+  148136        2      I  kworker/2:0
+  148137        2      I  kworker/2:2-cgroup_free
+  148324        2      I  kworker/u16:3
+  148976    27605      S  sleep
+  148977   131267      S  ps_ax.sh
+  148978   148977      S  ps_ax.sh
+  148979   148977      S  sort
 
 ```
-Реализовал вывод отчета с момента последнего запуска.
+
+
+Запуск ps ax
 ```bash
-root@ubuntu-server:/home/padmin# ./web_report.sh
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-14 23:42:17 по 2026-11-14 23:53:47
+root@ubuntu-server:/home/padmin# ps ax
+    PID TTY      STAT   TIME COMMAND
+      1 ?        Ss     0:02 /sbin/init
+      2 ?        S      0:00 [kthreadd]
+      3 ?        S      0:00 [pool_workqueue_release]
+      4 ?        I<     0:00 [kworker/R-rcu_g]
+      5 ?        I<     0:00 [kworker/R-rcu_p]
+      6 ?        I<     0:00 [kworker/R-slub_]
+      7 ?        I<     0:00 [kworker/R-netns]
+      9 ?        I<     0:00 [kworker/0:0H-events_highpri]
+     12 ?        I<     0:00 [kworker/R-mm_pe]
+     13 ?        I      0:00 [rcu_tasks_kthread]
+     14 ?        I      0:00 [rcu_tasks_rude_kthread]
+     15 ?        I      0:00 [rcu_tasks_trace_kthread]
+     16 ?        S      0:00 [ksoftirqd/0]
+     17 ?        I      0:01 [rcu_preempt]
+     18 ?        S      0:00 [migration/0]
+     19 ?        S      0:00 [idle_inject/0]
+     20 ?        S      0:00 [cpuhp/0]
+     21 ?        S      0:00 [cpuhp/2]
+     22 ?        S      0:00 [idle_inject/2]
+     23 ?        S      0:00 [migration/2]
+     24 ?        S      0:00 [ksoftirqd/2]
+     26 ?        I<     0:00 [kworker/2:0H-events_highpri]
+	 
+...
 
-=== Топ IP-адресов ===
-         10 10.1.1.7
-          1 10.1.2.104
-
-=== Топ URL ===
-         11 /
-
-=== HTTP-коды ответов ===
-         11 304
-
-=== Ошибки веб-сервера (последние 10) ===
-root@ubuntu-server:/home/padmin# curl -s http://localhost/secret.html > /dev/null
-root@ubuntu-server:/home/padmin# curl -s http://localhost/secret.html > /dev/null
-root@ubuntu-server:/home/padmin# curl -s http://localhost/secret.html > /dev/null
-root@ubuntu-server:/home/padmin# ./web_report.sh
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-14 23:53:47 по 2026-11-14 23:55:26
-
-=== Топ IP-адресов ===
-          3 ::1
-          1 31.173.81.87
-
-=== Топ URL ===
-          3 /secret.html
-          1 /
-
-=== HTTP-коды ответов ===
-          3 403
-          1 304
-
-=== Ошибки веб-сервера (последние 10) ===
-    2026/11/14 23:54:42 [error] 206621#206621: *16 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/14 23:54:43 [error] 206622#206622: *17 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/14 23:54:44 [error] 206625#206625: *18 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
+ 131222 pts/0    S+     0:00 sudo su
+ 131265 pts/2    Ss     0:00 sudo su
+ 131266 pts/2    S      0:00 su
+ 131267 pts/2    S      0:00 bash
+ 144307 ?        I      0:00 [kworker/4:2]
+ 146945 ?        I      0:00 [kworker/3:0]
+ 146982 ?        I      0:00 [kworker/7:0-mm_percpu_wq]
+ 148136 ?        I      0:00 [kworker/2:0]
+ 148137 ?        I      0:00 [kworker/2:2-cgroup_free]
+ 148324 ?        I      0:00 [kworker/u16:3]
+ 149528 ?        S      0:00 sleep 1
+ 149529 pts/2    R+     0:00 ps ax
 
 ```
-Добавил запись в крон таким образом, что каждую минуту в файл отчета пишутся требуемые данные. Для наглядности.
+
+
+Подсчет строк вывода скрипта и команды ps ax 
 ```bash
-root@ubuntu-server:/home/padmin# cat /var/log/web_report/report_20261115.log
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-14 23:55:26 по 2026-11-15 00:12:01
-
-=== Топ IP-адресов ===
-          1 5.255.231.181
-          1 5.187.38.30
-          1 213.180.203.122
-
-=== Топ URL ===
-          1 /SDK/webLanguage
-          1 /robots.txt
-          1 /
-
-=== HTTP-коды ответов ===
-          2 404
-          1 200
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:12:01 по 2026-11-15 00:13:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:13:01 по 2026-11-15 00:14:01
-
-=== Топ IP-адресов ===
-         12 ::1
-
-=== Топ URL ===
-         12 /secret.html
-
-=== HTTP-коды ответов ===
-         12 403
-
-=== Ошибки веб-сервера (последние 10) ===
-    2026/11/15 00:13:25 [error] 206623#206623: *26 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:25 [error] 206618#206618: *27 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:26 [error] 206618#206618: *28 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:26 [error] 206618#206618: *29 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:27 [error] 206618#206618: *30 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:27 [error] 206618#206618: *31 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:27 [error] 206618#206618: *32 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:28 [error] 206618#206618: *33 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:28 [error] 206618#206618: *34 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-    2026/11/15 00:13:28 [error] 206618#206618: *35 open() "/var/www/html/secret.html" failed (13: Permission denied), client: ::1, server: _, request: "GET /secret.html HTTP/1.1", host: "localhost"
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:14:01 по 2026-11-15 00:15:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:15:01 по 2026-11-15 00:16:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:16:01 по 2026-11-15 00:17:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:17:01 по 2026-11-15 00:18:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:18:01 по 2026-11-15 00:19:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:19:01 по 2026-11-15 00:20:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-=== Отчёт о работе веб-сервера ===
-Временной диапазон: с 2026-11-15 00:20:01 по 2026-11-15 00:21:01
-
-=== Топ IP-адресов ===
-
-=== Топ URL ===
-
-=== HTTP-коды ответов ===
-
-=== Ошибки веб-сервера (последние 10) ===
-
+root@ubuntu-server:/home/padmin# ps ax | wc -l
+187
+root@ubuntu-server:/home/padmin# ./ps_ax.sh | wc -l
+190
+root@ubuntu-server:/home/padmin#
 
 ```
 
-```bash
-
-```
