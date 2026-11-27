@@ -1,147 +1,153 @@
-[ps_ax.sh](https://github.com/user-attachments/files/35218415/ps_ax.sh)
-
-# Домашнее задание. 10
-Управление процессами
+# Домашнее задание. 11
+Практика с SELinux
 
 ## Цель задания
-- Научиться анализировать состояние процессов и управлять их выполнением.
-
+- Работать с SELinux: диагностировать проблемы и модифицировать политики SELinux для корректной работы приложений, если это требуется.
 ## Задание
 Реализация аналога ps ax
-1. Создать скрипт, который получает информацию о процессах через файловую систему /proc;
-2. Реализовать вывод не менее следующих полей:
-- PID;
-- PPID;
-- Состояние процесса;
-- Команда запуска.
-3. Проверить работу скрипта на запущенной системе.
-4. Зафиксировать пример результата работы.
+1. Запустить nginx на нестандартном порту 3-мя разными способами:
+- переключатели setsebool;
+- добавление нестандартного порта в имеющийся тип;
+- формирование и установка модуля SELinux.
+3. Обеспечить работоспособность приложения при включенном selinux:
+- развернуть приложенный стенд https://github.com/mbfx/otus-linux-adm/tree/master/selinux_dns_problems;
+- выяснить причину неработоспособности механизма обновления зоны (см. README);
+- предложить решение (или решения) для данной проблемы;
+- выбрать одно из решений для реализации, предварительно обосновав выбор;
+- реализовать выбранное решение и продемонстрировать его работоспособность.
+
 
 ## Выполнение
-- PID берётся из имени директории /proc/<PID>/
-- PPID, STATE(состояние процесса) и COMMAND (команда запуска) вытащим из /proc/<PID>/stat 3, 4 и 2 поля
+Развёрнут первый стенд. Вместо VirtualBox используется HyperV
 
-Скрипт
+
 ```bash
-#!/bin/bash
-printf "%8s %8s %6s  %s\n" "PID" "PPID" "STAT" "COMMAND"
-printf -- "------------------------------------------------------------\n"
 
-for pid_dir in /proc/[0-9]*; do
-    pid=${pid_dir#/proc/}
+[root@selinux ~]# systemctl status firewalld
+○ firewalld.service - firewalld - dynamic firewall daemon
+     Loaded: loaded (/usr/lib/systemd/system/firewalld.service; disabled; preset: enabled)
+     Active: inactive (dead)
+       Docs: man:firewalld(1)
+[root@selinux ~]# nginx -t
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+[root@selinux ~]# getenforce
+Enforcing
+[root@selinux ~]# systemctl status nginx
+× nginx.service - The nginx HTTP and reverse proxy server
+     Loaded: loaded (/usr/lib/systemd/system/nginx.service; disabled; preset: disabled)
+     Active: failed (Result: exit-code) since Fri 2026-11-27 06:45:18 UTC; 16min ago
+    Process: 5232 ExecStartPre=/usr/bin/rm -f /run/nginx.pid (code=exited, status=0/SUCCESS)
+    Process: 5233 ExecStartPre=/usr/sbin/nginx -t (code=exited, status=1/FAILURE)
+        CPU: 14ms
 
-    if [ -r "$pid_dir/stat" ]; then
-        read -r state ppid comm < <(awk '{print $3, $4, $2}' "$pid_dir/stat" 2>/dev/null)
-        cmd=${comm//[()]/}
-    else
-        continue
-    fi
+Nov 27 06:45:18 selinux systemd[1]: Starting The nginx HTTP and reverse proxy server...
+Nov 27 06:45:18 selinux nginx[5233]: nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+Nov 27 06:45:18 selinux nginx[5233]: nginx: [emerg] bind() to 0.0.0.0:4881 failed (13: Permission denied)
+Nov 27 06:45:18 selinux nginx[5233]: nginx: configuration file /etc/nginx/nginx.conf test failed
+Nov 27 06:45:18 selinux systemd[1]: nginx.service: Control process exited, code=exited, status=1/FAILURE
+Nov 27 06:45:18 selinux systemd[1]: nginx.service: Failed with result 'exit-code'.
+Nov 27 06:45:18 selinux systemd[1]: Failed to start The nginx HTTP and reverse proxy server.
 
-    printf "%8s %8s %6s  %s\n" "$pid" "$ppid" "$state" "$cmd"
-done | sort -k1,1n
 
 ```
+Способ 1: Использование переключателей setsebool
 
-Запуск скрипта
+Разрешим в SELinux работу nginx на порту TCP 4881 c помощью переключателей setsebool
 ```bash
-root@ubuntu-server:/home/padmin# ./ps_ax.sh
-     PID     PPID   STAT  COMMAND
-------------------------------------------------------------
-       1        0      S  systemd
-       2        0      S  kthreadd
-       3        2      S  pool_workqueue_release
-       4        2      I  kworker/R-rcu_g
-       5        2      I  kworker/R-rcu_p
-       6        2      I  kworker/R-slub_
-       7        2      I  kworker/R-netns
-       9        2      I  kworker/0:0H-events_highpri
-      12        2      I  kworker/R-mm_pe
-      13        2      I  rcu_tasks_kthread
-      14        2      I  rcu_tasks_rude_kthread
-      15        2      I  rcu_tasks_trace_kthread
-      16        2      S  ksoftirqd/0
-      17        2      I  rcu_preempt
-      18        2      S  migration/0
-      19        2      S  idle_inject/0
-      20        2      S  cpuhp/0
-      21        2      S  cpuhp/2
-      22        2      S  idle_inject/2
-      23        2      S  migration/2
-      24        2      S  ksoftirqd/2
-      26        2      I  kworker/2:0H-events_highpri
-	  
-...
+[root@selinux ~]# grep nginx /var/log/audit/audit.log | audit2why
+type=AVC msg=audit(1795761918.297:714): avc:  denied  { name_bind } for  pid=5233 comm="nginx" src=4881 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0 tclass=tcp_socket permissive=0
 
-  131222     4613      S  sudo
-  131265   131222      S  sudo
-  131266   131265      S  su
-  131267   131266      S  bash
-  144307        2      I  kworker/4:2
-  146945        2      I  kworker/3:0
-  146982        2      I  kworker/7:0-mm_percpu_wq
-  148136        2      I  kworker/2:0
-  148137        2      I  kworker/2:2-cgroup_free
-  148324        2      I  kworker/u16:3
-  148976    27605      S  sleep
-  148977   131267      S  ps_ax.sh
-  148978   148977      S  ps_ax.sh
-  148979   148977      S  sort
+        Was caused by:
+        The boolean nis_enabled was set incorrectly.
+        Description:
+        Allow nis to enabled
 
-```
+        Allow access by executing:
+        # setsebool -P nis_enabled 1
 
+[root@selinux ~]# setsebool -P nis_enabled on
+[root@selinux ~]# systemctl restart nginx
+systemctl status nginx
+● nginx.service - The nginx HTTP and reverse proxy server
+     Loaded: loaded (/usr/lib/systemd/system/nginx.service; disabled; preset: disabled)
+     Active: active (running) since Fri 2026-11-27 07:15:45 UTC; 8ms ago
+    Process: 14913 ExecStartPre=/usr/bin/rm -f /run/nginx.pid (code=exited, status=0/SUCCESS)
+    Process: 14914 ExecStartPre=/usr/sbin/nginx -t (code=exited, status=0/SUCCESS)
+    Process: 14915 ExecStart=/usr/sbin/nginx (code=exited, status=0/SUCCESS)
+   Main PID: 14916 (nginx)
+      Tasks: 3 (limit: 11684)
+     Memory: 2.9M
+        CPU: 23ms
+     CGroup: /system.slice/nginx.service
+             ├─14916 "nginx: master process /usr/sbin/nginx"
+             ├─14917 "nginx: worker process"
+             └─14918 "nginx: worker process"
 
-Запуск ps ax
-```bash
-root@ubuntu-server:/home/padmin# ps ax
-    PID TTY      STAT   TIME COMMAND
-      1 ?        Ss     0:02 /sbin/init
-      2 ?        S      0:00 [kthreadd]
-      3 ?        S      0:00 [pool_workqueue_release]
-      4 ?        I<     0:00 [kworker/R-rcu_g]
-      5 ?        I<     0:00 [kworker/R-rcu_p]
-      6 ?        I<     0:00 [kworker/R-slub_]
-      7 ?        I<     0:00 [kworker/R-netns]
-      9 ?        I<     0:00 [kworker/0:0H-events_highpri]
-     12 ?        I<     0:00 [kworker/R-mm_pe]
-     13 ?        I      0:00 [rcu_tasks_kthread]
-     14 ?        I      0:00 [rcu_tasks_rude_kthread]
-     15 ?        I      0:00 [rcu_tasks_trace_kthread]
-     16 ?        S      0:00 [ksoftirqd/0]
-     17 ?        I      0:01 [rcu_preempt]
-     18 ?        S      0:00 [migration/0]
-     19 ?        S      0:00 [idle_inject/0]
-     20 ?        S      0:00 [cpuhp/0]
-     21 ?        S      0:00 [cpuhp/2]
-     22 ?        S      0:00 [idle_inject/2]
-     23 ?        S      0:00 [migration/2]
-     24 ?        S      0:00 [ksoftirqd/2]
-     26 ?        I<     0:00 [kworker/2:0H-events_highpri]
-	 
-...
+Nov 27 07:15:45 selinux systemd[1]: Starting The nginx HTTP and reverse proxy server...
+Nov 27 07:15:45 selinux nginx[14914]: nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+Nov 27 07:15:45 selinux nginx[14914]: nginx: configuration file /etc/nginx/nginx.conf test is successful
+Nov 27 07:15:45 selinux systemd[1]: Started The nginx HTTP and reverse proxy server.
 
- 131222 pts/0    S+     0:00 sudo su
- 131265 pts/2    Ss     0:00 sudo su
- 131266 pts/2    S      0:00 su
- 131267 pts/2    S      0:00 bash
- 144307 ?        I      0:00 [kworker/4:2]
- 146945 ?        I      0:00 [kworker/3:0]
- 146982 ?        I      0:00 [kworker/7:0-mm_percpu_wq]
- 148136 ?        I      0:00 [kworker/2:0]
- 148137 ?        I      0:00 [kworker/2:2-cgroup_free]
- 148324 ?        I      0:00 [kworker/u16:3]
- 149528 ?        S      0:00 sleep 1
- 149529 pts/2    R+     0:00 ps ax
+[root@selinux ~]# getsebool -a | grep nis_enabled
+nis_enabled --> on
 
 ```
 
 
-Подсчет строк вывода скрипта и команды ps ax 
+Откатимся для следующего этапа
 ```bash
-root@ubuntu-server:/home/padmin# ps ax | wc -l
-187
-root@ubuntu-server:/home/padmin# ./ps_ax.sh | wc -l
-190
-root@ubuntu-server:/home/padmin#
+[root@selinux ~]# setsebool -P nis_enabled off
+systemctl restart nginx
+Job for nginx.service failed because the control process exited with error code.
+See "systemctl status nginx.service" and "journalctl -xeu nginx.service" for details.
+
 
 ```
 
+
+Способ 2: Добавление нестандартного порта в имеющийся тип
+```bash
+
+
+```
+
+```bash
+
+
+```
+
+```bash
+
+
+```
+
+
+```bash
+
+
+```
+
+
+```bash
+
+
+```
+
+
+```bash
+
+
+```
+
+
+```bash
+
+
+```
+
+
+```bash
+
+
+```
