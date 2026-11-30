@@ -23,6 +23,8 @@
 <img width="1384" height="491" alt="ansible-playbook" src="https://github.com/user-attachments/assets/33e06fca-d9d2-442b-9153-a519b71d13b9" />
 
 Проверено соединение
+
+
 <img width="811" height="616" alt="curl" src="https://github.com/user-attachments/assets/81f9c3d9-b0ac-4b5d-a228-07fe6ed58f3d" />
 <img width="825" height="413" alt="http" src="https://github.com/user-attachments/assets/76b4f1f1-a3a9-419b-add8-5405b83fbf84" />
 
