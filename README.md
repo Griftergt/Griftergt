@@ -1,4 +1,5 @@
 
+
 # Домашнее задание. 12
 Первые шаги с Ansible
 
@@ -14,8 +15,13 @@
 
 ## Выполнение
 Развёрнуто окружение
+<img width="2299" height="235" alt="environment" src="https://github.com/user-attachments/assets/36017ea4-ee61-4471-a87a-26c676e640b7" />
+<img width="1076" height="145" alt="ssh" src="https://github.com/user-attachments/assets/a6afc69b-a2c6-448d-b109-042fb73adb3e" />
+
 
 Запущен плейбук
+
+
 
 ```bash
 
