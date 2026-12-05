@@ -1,44 +1,4 @@
-
-Vagrant.configure("2") do |config|
-  # Используем любой доступный образ, например Ubuntu 22.04
-  config.vm.box = "ubuntu/jammy64"
-
-  # Настройка памяти ВМ: 1024 МБ
-  config.vm.provider "virtualbox" do |vb|
-    vb.memory = "1024"
-  end
-
-  # Проброс порта 80 (гость) -> 8080 (хост)
-  config.vm.network "forwarded_port", guest: 80, host: 8080
-
-  # Добавление двух дисков по 1 ГБ каждый
-  config.vm.disk :disk, size: "1GB", name: "disk1"
-  config.vm.disk :disk, size: "1GB", name: "disk2"
-
-  # Провижининг: форматирование, монтирование, fstab
-  config.vm.provision "shell", inline: <<-SHELL
-    # Определяем имена добавленных дисков (обычно /dev/sdb и /dev/sdc)
-    DISK1="/dev/sdb"
-    DISK2="/dev/sdc"
-
-    # Форматируем в ext4 (если ещё не отформатированы)
-    mkfs.ext4 -F $DISK1
-    mkfs.ext4 -F $DISK2
-
-    # Создаём точки монтирования
-    mkdir -p /mnt/disk1 /mnt/disk2
-
-    # Монтируем
-    mount $DISK1 /mnt/disk1
-    mount $DISK2 /mnt/disk2
-
-    # Добавляем записи в /etc/fstab для автомонтирования
-    echo "$DISK1 /mnt/disk1 ext4 defaults 0 2" >> /etc/fstab
-    echo "$DISK2 /mnt/disk2 ext4 defaults 0 2" >> /etc/fstab
-  SHELL
-end
-
-
+[UVagrant.configure("2") do |config|
 # Домашнее задание. 13
 Расширенная настройка дисков и сетей
 
