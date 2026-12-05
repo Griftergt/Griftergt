@@ -26,7 +26,7 @@
 
 
 ## Выполнение
-Развёрнуто окружение
+1 Развёрнуто окружение
 <img width="870" height="46" alt="cd" src="https://github.com/user-attachments/assets/9be4ec04-5da1-42b7-a4d1-8294b2432f3b" />
 <img width="1676" height="117" alt="vb" src="https://github.com/user-attachments/assets/cd0c2389-b4b1-484d-a047-62c66929c2fe" />
 Создна базовая виртуальная машина
@@ -118,7 +118,101 @@ or on a per folder basis within the Vagrantfile:
 ```
 <img width="776" height="95" alt="vbs" src="https://github.com/user-attachments/assets/1f9f9d5f-574f-4775-aaf7-ae541a7d06f5" />
 
-Содержтмие файлов
+Память ВМ: 1024 МБ.
 ```bash
+agrant@ubuntu-jammy:~$ free
+               total        used        free      shared  buff/cache   available
+Mem:          980116      179528      239088         968      561500      647812
+Swap:              0           0           0
+```
+3 Диски ВМ
+```bash
+vagrant@ubuntu-jammy:~$ df -h | grep /mnt/disk
+/dev/sdb        5.4M   24K  4.7M   1% /mnt/disk1
+/dev/sdc        974M   24K  907M   1% /mnt/disk2
 
 ```
+3 Проброс портов
+```bash
+padmin@Besm-M:/raid0/dz13$ vagrant port
+The forwarded ports for the machine are listed below. Please note that
+these values may differ from values configured in the Vagrantfile if the
+provider supports automatic port collision detection and resolution.
+
+    22 (guest) => 2222 (host)
+    80 (guest) => 8080 (host)
+```
+
+5 Провижининг
+
+Точки монтирования и файловая система
+```bash
+vagrant@ubuntu-jammy:~$ mount | grep /mnt/disk
+/dev/sdb on /mnt/disk1 type ext4 (rw,relatime)
+/dev/sdc on /mnt/disk2 type ext4 (rw,relatime)
+
+```
+Записи в fstab
+
+```bash
+vagrant@ubuntu-jammy:~$ cat /etc/fstab | grep /mnt/disk
+/dev/sdb /mnt/disk1 ext4 defaults 0 2
+/dev/sdc /mnt/disk2 ext4 defaults 0 2
+```
+
+Вагрант файл
+```bash
+padmin@Besm-M:/raid0/dz13$ cat Vagrantfile 
+Vagrant.configure("2") do |config|
+  # Используем любой доступный образ, например Ubuntu 22.04
+  config.vm.box = "ubuntu/jammy64"
+
+  # Настройка памяти ВМ: 1024 МБ
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = "1024"
+  end
+
+  # Проброс порта 80 (гость) -> 8080 (хост)
+  config.vm.network "forwarded_port", guest: 80, host: 8080
+
+  # Добавление двух дисков по 1 ГБ каждый
+  config.vm.disk :disk, size: "1GB", name: "disk1"
+  config.vm.disk :disk, size: "1GB", name: "disk2"
+
+  # Провижининг: форматирование, монтирование, fstab
+  config.vm.provision "shell", inline: <<-SHELL
+    # Определяем имена добавленных дисков (обычно /dev/sdb и /dev/sdc)
+    DISK1="/dev/sdb"
+    DISK2="/dev/sdc"
+
+    # Форматируем в ext4 (если ещё не отформатированы)
+    mkfs.ext4 -F $DISK1
+    mkfs.ext4 -F $DISK2
+
+    # Создаём точки монтирования
+    mkdir -p /mnt/disk1 /mnt/disk2
+
+    # Монтируем
+    mount $DISK1 /mnt/disk1
+    mount $DISK2 /mnt/disk2
+
+    # Добавляем записи в /etc/fstab для автомонтирования
+    echo "$DISK1 /mnt/disk1 ext4 defaults 0 2" >> /etc/fstab
+    echo "$DISK2 /mnt/disk2 ext4 defaults 0 2" >> /etc/fstab
+  SHELL
+end
+
+```
+
+Скриншот вывода команды df -h с запущенной ВМ
+<img width="1358" height="267" alt="df" src="https://github.com/user-attachments/assets/a48c27b0-8188-4cbc-ba03-c95d059ee2a3" />
+
+
+Скриншот с хостовой машины вывода команды netstat -tulpn | grep 8080 с запущенной ВМ
+<img width="1635" height="95" alt="netstat" src="https://github.com/user-attachments/assets/9be6125e-83d7-44a2-be73-1b685042795b" />
+
+```bash
+padmin@Besm-M:/raid0/dz13$ sudo netstat -tulpn | grep 8080
+tcp        0      0 0.0.0.0:8080            0.0.0.0:*               LISTEN      12361/VBoxHeadless  
+```
+
